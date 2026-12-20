@@ -1,0 +1,86 @@
+name: EdgePulse CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  debug-tests:
+    name: Debug + Unit & Integration Tests
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake ninja-build
+      - name: Configure (Debug)
+        run: cmake -S . -B build/debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DEDGEPULSE_SANITIZER=NONE
+      - name: Build
+        run: cmake --build build/debug
+      - name: Run CTest
+        run: ctest --test-dir build/debug --output-on-failure
+
+  asan-ubsan:
+    name: ASan + UBSan
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake ninja-build
+      - name: Configure (ASan + UBSan)
+        run: cmake -S . -B build/asan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DEDGEPULSE_SANITIZER=ASAN_UBSAN
+      - name: Build
+        run: cmake --build build/asan
+      - name: Verify sanitizer linkage
+        run: ldd build/asan/tests/test_smoke | grep -E "asan|ubsan"
+      - name: Run CTest under ASan + UBSan
+        env:
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: ctest --test-dir build/asan --output-on-failure
+
+  tsan:
+    name: ThreadSanitizer (TSan)
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake ninja-build
+      - name: Lower mmap entropy for TSan on Linux 6.x
+        run: sudo sysctl -w vm.mmap_rnd_bits=28
+      - name: Configure (TSan)
+        run: cmake -S . -B build/tsan -G Ninja -DCMAKE_BUILD_TYPE=Debug -DEDGEPULSE_SANITIZER=TSAN
+      - name: Build
+        run: cmake --build build/tsan
+      - name: Verify TSan linkage
+        run: ldd build/tsan/tests/test_smoke | grep tsan
+      - name: Run CTest under TSan (5M-packet stress)
+        env:
+          TSAN_OPTIONS: halt_on_error=1:second_deadlock_stack=1
+          EDGEPULSE_STRESS_COUNT: "5000000"
+        run: ctest --test-dir build/tsan --output-on-failure
+
+  valgrind:
+    name: Valgrind Memcheck
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install build & Valgrind dependencies
+        run: sudo apt-get update && sudo apt-get install -y build-essential cmake ninja-build valgrind
+      - name: Configure (non-sanitized Debug)
+        run: cmake -S . -B build/debug -G Ninja -DCMAKE_BUILD_TYPE=Debug -DEDGEPULSE_SANITIZER=NONE
+      - name: Build
+        run: cmake --build build/debug
+      - name: Run Valgrind Memcheck across test binaries
+        env:
+          EDGEPULSE_STRESS_COUNT: "100000"
+        run: |
+          for bin in test_smoke test_protocol test_ring_buffer test_ipc_integration; do
+            echo "=== Valgrind: ${bin} ==="
+            valgrind \
+              --leak-check=full \
+              --track-origins=yes \
+              --error-exitcode=1 \
+              "./build/debug/tests/${bin}"
+          done

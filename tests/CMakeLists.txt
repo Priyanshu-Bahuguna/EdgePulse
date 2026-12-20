@@ -1,0 +1,44 @@
+add_executable(test_smoke
+  test_smoke.cpp
+)
+target_link_libraries(test_smoke
+  PRIVATE
+    edgepulse_options
+    GTest::gtest_main
+)
+gtest_discover_tests(test_smoke)
+
+add_executable(test_protocol
+  test_protocol.cpp
+)
+target_link_libraries(test_protocol
+  PRIVATE
+    edgepulse_lib
+    GTest::gtest_main
+)
+gtest_discover_tests(test_protocol)
+
+add_executable(test_ring_buffer
+  test_ring_buffer.cpp
+)
+target_link_libraries(test_ring_buffer
+  PRIVATE
+    edgepulse_lib
+    GTest::gtest_main
+)
+gtest_discover_tests(test_ring_buffer)
+
+add_executable(test_ipc_integration
+  test_ipc_integration.cpp
+)
+target_link_libraries(test_ipc_integration
+  PRIVATE
+    edgepulse_lib
+    GTest::gtest_main
+)
+target_compile_definitions(test_ipc_integration
+  PRIVATE
+    EDGEPULSE_DAEMON_BIN="$<TARGET_FILE:edge_daemon>"
+    EDGEPULSE_SIM_BIN="$<TARGET_FILE:sensor_sim>"
+)
+gtest_discover_tests(test_ipc_integration)
